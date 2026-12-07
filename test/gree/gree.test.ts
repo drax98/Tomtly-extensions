@@ -200,6 +200,19 @@ describe("gree: heating readings", () => {
     expect(() => def.devices.write!(host.ctx, MAC, "defrost", false)).toThrow(/no value called defrost/);
   });
 
+  // Seen on a real unit on 6 Dec: Defrost stayed 0 while the coil went 40 → −20 → 16 °C in a 24 °C room over 4 minutes.
+  it("works out defrost from the coil when the unit's Defrost column stays 0", async () => {
+    const def = await load();
+    const defrost = (state: Record<string, number>) =>
+      valuesByCode(def.devices.poll(network([new Unit(ADDRESS, MAC, { state: { Defrost: 0, OutEnvTem: 39, ...state } })]).ctx)[0]).defrost?.value;
+    expect(defrost({ InEvaTem: 80 })).toBe(false); // heating: coil 40 °C in a 23 °C room
+    expect(defrost({ InEvaTem: 58 })).toBe(false); // 18 °C: on the way down, or the compressor resting
+    expect(defrost({ InEvaTem: 46 })).toBe(true); // 6 °C: running backwards to thaw the outdoor coil
+    expect(defrost({ InEvaTem: 20 })).toBe(true); // −20 °C, as low as the sensor reads
+    expect(defrost({ InEvaTem: 20, Mod: 1 })).toBe(false); // cooling: a cold coil is normal
+    expect(defrost({ InEvaTem: 20, Pow: 0 })).toBe(false);
+  });
+
   it("leaves them out on a unit that doesn't report them", async () => {
     const def = await load();
     const values = valuesByCode(def.devices.poll(network([new Unit(ADDRESS, MAC)]).ctx)[0]);

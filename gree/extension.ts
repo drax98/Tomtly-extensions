@@ -230,10 +230,21 @@ function boolOf(raw: Record<string, number>, col: string): boolean | null {
   return col in raw ? raw[col] !== 0 : null;
 }
 
+// Some units never set Defrost. Heating, the indoor coil is the warm side; it only falls this far below the room when the
+// unit runs backwards to thaw the outdoor coil (a resting compressor lets it cool to the room at most).
+const DEFROST_COIL_BELOW_ROOM = 10;
+
+function defrosting(raw: Record<string, number>, room: number | null): boolean {
+  if (raw.Defrost === 1) return true;
+  const coil = celsius(raw, "InEvaTem", true);
+  if (raw.Pow !== 1 || raw.Mod !== MODES.indexOf("heat") || coil === null || room === null) return false;
+  return coil < room - DEFROST_COIL_BELOW_ROOM;
+}
+
 defineExtension({
   id: "gree",
   name: "Gree",
-  version: "1.3.2",
+  version: "1.3.3",
   license: "MIT",
   description: "Gree-based air conditioners (Gree, Sinclair, EWPE Smart) over the local network.",
   categories: ["climate"],
@@ -272,7 +283,7 @@ defineExtension({
       for (const { col, code } of SWITCHES) {
         if (col in raw) values.push({ code, type: "Boolean", writable: true, value: boolOf(raw, col) });
       }
-      if ("Defrost" in raw) values.push({ code: "defrost", type: "Boolean", value: boolOf(raw, "Defrost"), advanced: true });
+      if ("Defrost" in raw || "InEvaTem" in raw) values.push({ code: "defrost", type: "Boolean", value: defrosting(raw, sensor), advanced: true });
       if ("OutEnvTem" in raw) values.push({ code: "outdoor_temp", type: "Integer", value: celsius(raw, "OutEnvTem", true), unit: "°C", advanced: true });
       if ("InEvaTem" in raw) values.push({ code: "coil_temp", type: "Integer", value: celsius(raw, "InEvaTem", true), unit: "°C", advanced: true });
       return [{ id: s.mac, name: ctx.settings.name, kind: "climate", product: "Gree-based AC", values }];
